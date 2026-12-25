@@ -9,21 +9,6 @@ struct entry<V> {
     value V
 }
 
-// Hashes a text with FNV-1a, 32 bits wide.
-fn hashOf(key String) u64 {
-    const size = text.ByteLen(key)
-    var hash u64 = 2166136261
-    var index u64 = 0
-    while index < size {
-        const code = text.ByteAt(key, index) else {
-            return hash
-        }
-        hash = ((hash ^ code) * 16777619) & 4294967295
-        index += 1
-    }
-    hash
-}
-
 // Values found by a text, kept in the order their keys were first set.
 @concurrent.Transferable()
 struct Map<V> {
@@ -32,6 +17,7 @@ struct Map<V> {
     table Words
     entries Vec<entry<V>>
     live usize
+    seed seed
 
     // Counts the keys.
     fn Len(self) usize {
@@ -58,7 +44,7 @@ struct Map<V> {
     fn find(self, key String) Option<usize> {
         const size = self.table.Len()
         if size == 0 return .None
-        const hash = hashOf(key)
+        const hash = hashOf(key, self.seed)
         var at = usize.From(hash) & (size - 1)
         while self.table.At(at) != 0 {
             const index = usize.From(self.table.At(at)) - 1
@@ -90,7 +76,7 @@ struct Map<V> {
         if (self.entries.Len() + 1) * 4 > self.table.Len() * 3 {
             self.rebuild()
         }
-        const hash = hashOf(key)
+        const hash = hashOf(key, self.seed)
         self.entries.Push(entry<V> { key = key hash = hash value = value })
         const position = self.entries.Len()
         self.mark(hash, position)
@@ -113,6 +99,9 @@ struct Map<V> {
         var size usize = 8
         while size * 3 < (self.live + 1) * 8 {
             size *= 2
+        }
+        if !self.seed.set {
+            self.seed = newSeed()
         }
         self.table.Resize(0, 0)
         self.table.Resize(size, 0)
@@ -227,5 +216,10 @@ fn exchangeValue<V>(
 
 // Makes an empty map.
 fn NewMap<V>() Map<V> {
-    Map<V> { table = NewWords() entries = New<entry<V>>() live = 0 }
+    Map<V> {
+        table = NewWords()
+        entries = New<entry<V>>()
+        live = 0
+        seed = seed { low = 0 high = 0 set = false }
+    }
 }

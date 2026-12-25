@@ -1,0 +1,96 @@
+package vec
+
+import std.bytes
+import std.text
+
+// The secret numbers of one map. Without them nobody can find keys that all
+// fall into the same place.
+struct seed {
+    low u64
+    high u64
+    set bool
+}
+
+fn newSeed() seed {
+    const drawn = bytes.Random(8) else {
+        panic("the system has no random numbers")
+    }
+    var parts [2]u64 = [0, 0]
+    var index u64 = 0
+    while index < 8 {
+        const byte = drawn.At(index) else {
+            panic("the system has no random numbers")
+        }
+        const half = usize.From(index / 4)
+        parts[half] = parts[half] * 256 + u64.From(byte)
+        index += 1
+    }
+    seed { low = parts[0]high = parts[1]set = true }
+}
+
+// The state of HalfSipHash. Every part holds 32 bits.
+struct mixer {
+    a u64
+    b u64
+    c u64
+    d u64
+
+    fn mix(&self) void {
+        self.a = (self.a + self.b) & 4294967295
+        self.b = turned(self.b, 5) ^ self.a
+        self.a = turned(self.a, 16)
+        self.c = (self.c + self.d) & 4294967295
+        self.d = turned(self.d, 8) ^ self.c
+        self.a = (self.a + self.d) & 4294967295
+        self.d = turned(self.d, 7) ^ self.a
+        self.c = (self.c + self.b) & 4294967295
+        self.b = turned(self.b, 13) ^ self.c
+        self.c = turned(self.c, 16)
+    }
+
+    fn take(&self, word u64) void {
+        self.d = self.d ^ word
+        self.mix()
+        self.mix()
+        self.a = self.a ^ word
+    }
+}
+
+// Turns the 32 low bits to the left. The others must be zero.
+fn turned(value u64, by u64) u64 {
+    ((value << by) | (value >> (32 - by))) & 4294967295
+}
+
+// Hashes a text with HalfSipHash-2-4, 32 bits wide.
+fn hashOf(key String, seed seed) u64 {
+    const size = text.ByteLen(key)
+    var state = mixer {
+        a = seed.low
+        b = seed.high
+        c = seed.low ^ 0x6C796765
+        d = seed.high ^ 0x74656462
+    }
+    var word u64 = 0
+    var shift u64 = 0
+    var index u64 = 0
+    while index < size {
+        const code = text.ByteAt(key, index) else {
+            break
+        }
+        word = word | (code << shift)
+        shift += 8
+        if shift == 32 {
+            state.take(word)
+            word = 0
+            shift = 0
+        }
+        index += 1
+    }
+    state.take(word | ((size & 255) << 24))
+    state.c = state.c ^ 255
+    state.mix()
+    state.mix()
+    state.mix()
+    state.mix()
+    state.b ^ state.d
+}

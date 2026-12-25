@@ -194,3 +194,60 @@ test "a map keeps the order in which keys came" {
     map.Clear()
     expect(map.IsEmpty() && !map.Has("key0"))
 }
+
+test "keys are hashed as the authors of the hash do" {
+    // The hashes of the texts of the bytes 0, 1, 2 and so on, from none to
+    // 63 of them, under the key of the bytes 0 to 7.
+    const wanted [64]u64 = [
+        1537160617, 3092924199, 61235962, 82312842, 2303094314,
+        1773599429, 603743064, 3311652747, 2407839952, 2045183736,
+        880390292, 1345325064, 797438039, 4284737143, 2096693206,
+        2536242804, 2225911257, 1533310148, 2609732422, 2279862139,
+        1158696419, 3009560417, 4268225392, 3182996966, 1661747239,
+        1970829350, 1601918543, 1776726074, 4220080, 3020908543,
+        2335415888, 446650461, 304211966, 1496479027, 2354004842,
+        699869438, 3972422887, 1418559081, 260794467, 3026324325,
+        1075362998, 88409949, 788349476, 981907323, 1221920119,
+        2970112727, 3365524662, 773886472, 3811369321, 3850417549,
+        3328481078, 67268097, 3572729147, 3194412030, 975857950,
+        3229911494, 1085916581, 2364074395, 1082244221, 3314419580,
+        1936517076, 3117125442, 2056881085, 1951066713
+    ]
+    var part = ""
+    const key = seed { low = 0x03020100 high = 0x07060504 set = true }
+    for index, want in wanted {
+        expect(hashOf(part, key) == want)
+        var next = text.NewBuilder()
+        const written = next.WriteCodePoint(u64.From(index)) else {
+            panic("code")
+        }
+        expect(written)
+        const one = next.Finish() else {
+            panic("text")
+        }
+        part += one
+    }
+}
+
+test "every map has a seed of its own" {
+    const first = newSeed()
+    const second = newSeed()
+    expect(first.low != second.low || first.high != second.high)
+    expect(first.low < 4294967296 && first.high < 4294967296)
+}
+
+test "a text grows at its end" {
+    var out = NewText()
+    expect(out.Len() == 0)
+    var index = 0
+    while index < 50000 {
+        out.Add("né")
+        index += 1
+    }
+    expect(out.Len() == 150000)
+    const whole = out.Take()
+    expect(text.ByteLen(whole) == 150000 && text.StartsWith(whole, "nénén"))
+    expect(out.Len() == 0)
+    out.Add("again")
+    expect(out.Take() == "again")
+}

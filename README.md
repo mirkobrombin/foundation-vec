@@ -9,16 +9,17 @@ at a time.
 - `Words` holds `u64` numbers in one block of memory, for tables and buffers. `At` and `Set` panic
   past the end, as an array index does.
 - `Map<V>` finds values by a text and keeps the order in which the keys were first set.
+- `Text` is a text that grows at its end. `Add` does not copy what is there, and `Take` returns it.
 
 A value is read where it lies: `Visit` and `Each` show it to a function, `Edit` lets one change it,
 and `At` returns a copy made by the function it is given.
 
-`Map` does not seed its hash. Do not use it for keys that an attacker chooses.
+`Map` hashes its keys with a secret of its own, so nobody can choose keys that make it slow.
 
 ## Use
 
 ```
-dependency vec ^0.1.0 registry foundation
+dependency vec ^0.1.1 registry foundation
 ```
 
 ```foundation

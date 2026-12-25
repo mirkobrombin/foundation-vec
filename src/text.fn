@@ -1,0 +1,41 @@
+package vec
+
+import std.text
+
+// A text that grows at its end. Adding to it does not copy what is there, as
+// adding to a `String` does, so it suits long texts made of many parts.
+struct Text {
+    built own text.Builder
+    size u64
+
+    // Counts the bytes.
+    fn Len(self) u64 {
+        self.size
+    }
+
+    // Adds a part at the end.
+    fn Add(&self, part String) void {
+        const written = self.built.Write(part) else {
+            panic("text is closed")
+        }
+        if !written {
+            panic("text is closed")
+        }
+        self.size += text.ByteLen(part)
+    }
+
+    // Returns the text and starts over with an empty one.
+    fn Take(&self) String {
+        const out = self.built.Finish() else {
+            panic("text is closed")
+        }
+        self.built = text.NewBuilder()
+        self.size = 0
+        out
+    }
+}
+
+// Makes an empty text.
+fn NewText() Text {
+    Text { built = text.NewBuilder() size = 0 }
+}
