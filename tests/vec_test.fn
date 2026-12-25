@@ -126,6 +126,27 @@ test "words grow, shrink and copy" {
     }
 }
 
+test "floats grow, shrink and copy" {
+    var floats = NewFloats()
+    var value = 0.5
+    while floats.Len() < 1000 {
+        floats.Push(value)
+        value += 1.0
+    }
+    expect(floats.At(0) == 0.5 && floats.At(999) == 999.5)
+    var copy = floats.Copy()
+    copy.Set(0, 7.25)
+    expect(floats.At(0) == 0.5 && copy.At(0) == 7.25)
+    floats.Resize(2, 0.0)
+    floats.Resize(4, -0.125)
+    expect(floats.At(1) == 1.5 && floats.At(3) == -0.125)
+    match floats.Pop() {
+        Some(last): expect(last == -0.125 && floats.Len() == 3)
+        None: fail(0)
+    }
+    expect(NewFloats().IsEmpty())
+}
+
 fn numberMap(count usize) Map<usize> {
     var map = NewMap<usize>()
     var index usize = 0

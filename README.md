@@ -7,7 +7,7 @@ at a time.
   `Remove` anywhere, `Put` and `Swap` exchange values in place. `Sort` keeps the order of equal
   values. Growing never moves a value.
 - `Words` holds `u64` numbers in one block of memory, for tables and buffers. `At` and `Set` panic
-  past the end, as an array index does.
+  past the end, as an array index does. `Floats` is the same for `f64` numbers.
 - `Map<V>` finds values by a text and keeps the order in which the keys were first set.
 - `Text` is a text that grows at its end. `Add` does not copy what is there, and `Take` returns it.
 
