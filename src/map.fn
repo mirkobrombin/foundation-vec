@@ -1,0 +1,231 @@
+package vec
+
+import std.concurrent
+import std.text
+
+struct entry<V> {
+    key String
+    hash u64
+    value V
+}
+
+// Hashes a text with FNV-1a, 32 bits wide.
+fn hashOf(key String) u64 {
+    const size = text.ByteLen(key)
+    var hash u64 = 2166136261
+    var index u64 = 0
+    while index < size {
+        const code = text.ByteAt(key, index) else {
+            return hash
+        }
+        hash = ((hash ^ code) * 16777619) & 4294967295
+        index += 1
+    }
+    hash
+}
+
+// Values found by a text, kept in the order their keys were first set.
+@concurrent.Transferable()
+struct Map<V> {
+    // Holds, for each place of the table, zero when it is free or the
+    // position of an entry plus one. The entry of a removed key is gone.
+    table Words
+    entries Vec<entry<V>>
+    live usize
+
+    // Counts the keys.
+    fn Len(self) usize {
+        self.live
+    }
+
+    // Reports whether there are no keys.
+    fn IsEmpty(self) bool {
+        self.live == 0
+    }
+
+    fn holds(self, index usize, key String, hash u64) bool {
+        var same = false
+        discard self.entries.Visit(
+            index,
+            fn(found entry<V>) void capture(key, hash, &same) {
+                same = found.hash == hash && text.Equal(found.key, key)
+            }
+        )
+        same
+    }
+
+    // Returns the position of the entry of a key.
+    fn find(self, key String) Option<usize> {
+        const size = self.table.Len()
+        if size == 0 return .None
+        const hash = hashOf(key)
+        var at = usize.From(hash) & (size - 1)
+        while self.table.At(at) != 0 {
+            const index = usize.From(self.table.At(at)) - 1
+            if self.holds(index, key, hash) return .Some(index)
+            at = (at + 1) & (size - 1)
+        }
+        .None
+    }
+
+    // Reports whether a key has a value.
+    fn Has(self, key String) bool {
+        match self.find(key) {
+            Some(index): true
+            None: false
+        }
+    }
+
+    // Gives a key a value and returns the one it had.
+    fn Set(&self, $key String, $value V) Option<V> {
+        const found = self.find(key)
+        match found {
+            Some(index): {
+                var held Option<V> = .Some(value)
+                const before = exchangeValue(&self.entries, index, $held)
+                return before
+            }
+            None: {}
+        }
+        if (self.entries.Len() + 1) * 4 > self.table.Len() * 3 {
+            self.rebuild()
+        }
+        const hash = hashOf(key)
+        self.entries.Push(entry<V> { key = key hash = hash value = value })
+        const position = self.entries.Len()
+        self.mark(hash, position)
+        self.live += 1
+        .None
+    }
+
+    // Writes the position of an entry plus one in the first free place.
+    fn mark(&self, hash u64, position usize) void {
+        const last = self.table.Len() - 1
+        var at = usize.From(hash) & last
+        while self.table.At(at) != 0 {
+            at = (at + 1) & last
+        }
+        self.table.Set(at, u64.From(position))
+    }
+
+    // Drops the places of removed keys and makes room for twice the rest.
+    fn rebuild(&self) void {
+        var size usize = 8
+        while size * 3 < (self.live + 1) * 8 {
+            size *= 2
+        }
+        self.table.Resize(0, 0)
+        self.table.Resize(size, 0)
+        var old = replace self.entries with New<entry<V>>()
+        const count = old.Len()
+        var index usize = 0
+        while index < count {
+            match old.lift(index) {
+                Some(kept): {
+                    const hash = kept.hash
+                    self.entries.Push($kept)
+                    const position = self.entries.Len()
+                    self.mark(hash, position)
+                }
+                None: {}
+            }
+            index += 1
+        }
+    }
+
+    // Shows the value of a key, and tells whether there is one.
+    fn Visit(self, key String, visit fn(V) void) bool {
+        match self.find(key) {
+            None: false
+            Some(index): self.entries.Visit(
+                index,
+                fn(found entry<V>) void capture(visit) {
+                    visit(found.value)
+                }
+            )
+        }
+    }
+
+    // Lets a function change the value of a key, and tells whether there
+    // is one.
+    fn Edit(&self, key String, change fn(&V) void) bool {
+        const found = self.find(key)
+        match found {
+            None: false
+            Some(index): self.entries.Edit(
+                index,
+                fn(&held entry<V>) void capture(change) {
+                    change(&held.value)
+                }
+            )
+        }
+    }
+
+    // Returns the value of a key as `copy` copies it.
+    fn At(self, key String, copy fn(V) V) Option<V> {
+        var out Option<V> = .None
+        discard self.Visit(key, fn(value V) void capture(copy, &out) {
+            out = .Some(copy(value))
+        })
+        out
+    }
+
+    // Takes a key and its value out.
+    fn Remove(&self, key String) Option<V> {
+        const found = self.find(key)
+        const index = found else {
+            return .None
+        }
+        self.live -= 1
+        match self.entries.lift(index) {
+            Some(gone): {
+                const entry { key as name hash value } = gone
+                .Some(value)
+            }
+            None: .None
+        }
+    }
+
+    // Shows every key with its value, in order.
+    fn Each(self, visit fn(String, V) void) void {
+        self.entries.Each(fn(index usize, held entry<V>) void capture(visit) {
+            visit(held.key, held.value)
+        })
+    }
+
+    // Drops every key.
+    fn Clear(&self) void {
+        self.table.Resize(0, 0)
+        self.entries.Clear()
+        self.live = 0
+    }
+}
+
+fn exchangeValue<V>(
+    &entries Vec<entry<V>>,
+    index usize,
+    $value Option<V>
+) Option<V> {
+    const held = entries.lift(index)
+    match held {
+        None: .None
+        Some(old): {
+            const entry { key hash value as before } = old
+            match value {
+                None: {}
+                Some(fresh): {
+                    entries.lower(
+                        index,
+                        .Some(entry<V> { key = key hash = hash value = fresh })
+                    )
+                }
+            }
+            .Some(before)
+        }
+    }
+}
+
+// Makes an empty map.
+fn NewMap<V>() Map<V> {
+    Map<V> { table = NewWords() entries = New<entry<V>>() live = 0 }
+}

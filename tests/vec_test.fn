@@ -1,0 +1,196 @@
+package vec
+
+import std.format
+import std.text
+
+fn copyText(value String) String {
+    text.Copy(value)
+}
+
+fn joined(values Vec<String>) String {
+    var out = ""
+    values.Each(fn(index usize, value String) void capture(&out) {
+        out += value + ","
+    })
+    out
+}
+
+fn three() Vec<String> {
+    var values = New<String>()
+    values.Push("a")
+    values.Push("b")
+    values.Push("c")
+    values
+}
+
+test "a vector keeps every value where it was put" {
+    var values = New<String>()
+    var index usize = 0
+    while index < 5000 {
+        values.Push(format.Usize(index))
+        index += 1
+    }
+    expect(values.Len() == 5000)
+    index = 0
+    while index < 5000 {
+        const want = format.Usize(index)
+        match values.At(index, copyText) {
+            Some(found): expect(found == want)
+            None: fail(index)
+        }
+        index += 1
+    }
+    while index > 0 {
+        index -= 1
+        match values.Pop() {
+            Some(found): expect(found == format.Usize(index))
+            None: fail(index)
+        }
+    }
+    expect(values.IsEmpty())
+    match values.Pop() {
+        Some(found): fail(0)
+        None: pass()
+    }
+}
+
+test "values are inserted, removed, exchanged and changed in place" {
+    var values = three()
+    values.Insert(0, "x")
+    values.Insert(2, "y")
+    values.Insert(99, "z")
+    expect(joined(values) == "x,a,y,b,c,z,")
+    match values.Remove(1) {
+        Some(found): expect(found == "a")
+        None: fail(0)
+    }
+    match values.Remove(5) {
+        Some(found): fail(0)
+        None: pass()
+    }
+    values.Swap(0, 4)
+    expect(joined(values) == "z,y,b,c,x,")
+    const changed = values.Edit(1, fn(&value String) void {
+        value += "!"
+    })
+    expect(changed)
+    match values.Put(2, "B") {
+        Some(before): expect(before == "b")
+        None: fail(0)
+    }
+    expect(joined(values) == "z,y!,B,c,x,")
+    values.Truncate(2)
+    expect(joined(values) == "z,y!,")
+    values.Clear()
+    values.Push("again")
+    expect(joined(values) == "again,")
+}
+
+test "sorting is stable" {
+    var values = New<String>()
+    const words = ["b2", "a1", "c1", "a2", "b1", "a3"]
+    for word in words {
+        values.Push(text.Copy(word))
+    }
+    values.Sort(fn(left String, right String) i32 {
+        const first = text.ByteAt(left, 0) else {
+            return 0
+        }
+        const second = text.ByteAt(right, 0) else {
+            return 0
+        }
+        if first < second return -1
+        if first > second return 1
+        0
+    })
+    expect(joined(values) == "a1,a2,a3,b2,b1,c1,")
+}
+
+test "words grow, shrink and copy" {
+    var words = NewWords()
+    var index u64 = 0
+    while index < 1000 {
+        words.Push(index * index)
+        index += 1
+    }
+    expect(words.Len() == 1000 && words.At(999) == 998001)
+    var copy = words.Copy()
+    copy.Set(0, 7)
+    expect(words.At(0) == 0 && copy.At(0) == 7)
+    words.Resize(2, 0)
+    words.Resize(4, 9)
+    expect(words.At(1) == 1 && words.At(2) == 9 && words.At(3) == 9)
+    match words.Pop() {
+        Some(last): expect(last == 9 && words.Len() == 3)
+        None: fail(0)
+    }
+}
+
+fn numberMap(count usize) Map<usize> {
+    var map = NewMap<usize>()
+    var index usize = 0
+    while index < count {
+        discard map.Set("key" + format.Usize(index), index)
+        index += 1
+    }
+    map
+}
+
+fn same(value usize) usize {
+    value
+}
+
+test "a map finds, replaces and removes keys" {
+    var map = numberMap(3000)
+    expect(map.Len() == 3000)
+    var index usize = 0
+    while index < 3000 {
+        const key = "key" + format.Usize(index)
+        if index % 3 == 0 {
+            match map.Remove(key) {
+                Some(found): expect(found == index)
+                None: fail(index)
+            }
+        }
+        index += 1
+    }
+    expect(map.Len() == 2000 && !map.Has("key0") && map.Has("key1"))
+    match map.Set("key1", 77) {
+        Some(before): expect(before == 1)
+        None: fail(0)
+    }
+    match map.At("key1", same) {
+        Some(found): expect(found == 77)
+        None: fail(0)
+    }
+    match map.Remove("key0") {
+        Some(found): fail(found)
+        None: pass()
+    }
+}
+
+test "a map keeps the order in which keys came" {
+    var map = numberMap(4)
+    discard map.Remove("key1")
+    discard map.Set("key0", 10)
+    discard map.Set("key1", 11)
+    var index usize = 20
+    while index < 60 {
+        discard map.Set("late", index)
+        discard map.Remove("late")
+        index += 1
+    }
+    const changed = map.Edit("key3", fn(&value usize) void {
+        value += 30
+    })
+    expect(changed && !map.Edit("late", fn(&value usize) void {
+        value = 0
+    }))
+    var out = ""
+    map.Each(fn(key String, value usize) void capture(&out) {
+        out += key + "=" + format.Usize(value) + " "
+    })
+    expect(out == "key0=10 key2=2 key3=33 key1=11 ")
+    map.Clear()
+    expect(map.IsEmpty() && !map.Has("key0"))
+}

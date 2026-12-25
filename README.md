@@ -1,0 +1,43 @@
+# vec
+
+Containers for Foundation programs that reach their values by position or by name, for one thread
+at a time.
+
+- `Vec<T>` holds values of any type in order. `Push` and `Pop` work at the end, `Insert` and
+  `Remove` anywhere, `Put` and `Swap` exchange values in place. `Sort` keeps the order of equal
+  values. Growing never moves a value.
+- `Words` holds `u64` numbers in one block of memory, for tables and buffers. `At` and `Set` panic
+  past the end, as an array index does.
+- `Map<V>` finds values by a text and keeps the order in which the keys were first set.
+
+A value is read where it lies: `Visit` and `Each` show it to a function, `Edit` lets one change it,
+and `At` returns a copy made by the function it is given.
+
+`Map` does not seed its hash. Do not use it for keys that an attacker chooses.
+
+## Use
+
+```
+dependency vec ^0.1.0 registry foundation
+```
+
+```foundation
+import vec
+
+fn count(words [String]) vec.Map<usize> {
+    var seen = vec.NewMap<usize>()
+    for word in words {
+        const known = seen.Edit(word, fn(&times usize) void {
+            times += 1
+        })
+        if !known {
+            discard seen.Set(word + "", 1)
+        }
+    }
+    seen
+}
+```
+
+## License
+
+MIT OR Apache-2.0.

@@ -1,0 +1,138 @@
+package vec
+
+import std.concurrent
+import std.memory
+
+@total
+fn smaller(left usize, right usize) usize
+ensures result <= left && result <= right
+ensures result == left || result == right
+{
+    if left < right return left
+    right
+}
+
+// Numbers in order, one after the other in a single block of memory.
+@concurrent.Transferable()
+struct Words {
+    @concurrent.TransferableHandle()
+    block *u64
+    count usize
+    room usize
+
+    // Counts the numbers.
+    fn Len(self) usize {
+        self.count
+    }
+
+    // Reports whether there are no numbers.
+    fn IsEmpty(self) bool {
+        self.count == 0
+    }
+
+    // Returns the number at a position. A position past the end panics, as
+    // an array index does.
+    fn At(self, index usize) u64 {
+        if index >= self.count {
+            panic("position past the end of the words")
+        }
+        // SAFETY: bounds: the position is under the count, and every number
+        // under the count was written.
+        unsafe {
+            return *(self.block + index)
+        }
+    }
+
+    // Writes the number at a position. A position past the end panics.
+    fn Set(&self, index usize, value u64) void {
+        if index >= self.count {
+            panic("position past the end of the words")
+        }
+        // SAFETY: bounds: the position is under the count, inside the block.
+        unsafe {
+            *(self.block + index) = value
+        }
+    }
+
+    // Adds a number at the end.
+    fn Push(&self, value u64) void {
+        if self.count == self.room {
+            self.grow(self.room * 2 + 8)
+        }
+        // SAFETY: bounds: the block has room for more than count numbers.
+        unsafe {
+            *(self.block + self.count) = value
+        }
+        self.count += 1
+    }
+
+    // Takes the last number out.
+    fn Pop(&self) Option<u64> {
+        if self.count == 0 return .None
+        const last = self.At(self.count - 1)
+        self.count -= 1
+        .Some(last)
+    }
+
+    // Makes the length `count`, dropping numbers from the end or adding
+    // `fill` there.
+    fn Resize(&self, count usize, fill u64) void {
+        if count > self.room {
+            self.grow(count)
+        }
+        const kept = smaller(self.count, count)
+        self.count = count
+        var index = kept
+        while index < count {
+            self.Set(index, fill)
+            index += 1
+        }
+    }
+
+    // Returns a copy of the numbers.
+    fn Copy(self) Words {
+        var out = NewWords()
+        if self.count == 0 return out
+        out.grow(self.count)
+        // SAFETY: bounds: both blocks hold count numbers and are separate.
+        unsafe {
+            copyMemory(out.block, self.block, self.count * sizeOf<u64>())
+        }
+        out.count = self.count
+        out
+    }
+
+    fn grow(&self, room usize) void {
+        const width = sizeOf<u64>()
+        // SAFETY: lifetime: the block came from the same allocator with room
+        // for this many numbers, or is null.
+        unsafe {
+            const moved = memory.Resize(
+                self.block,
+                self.room * width,
+                room * width
+            )
+            if isNull(moved) {
+                panic("out of memory")
+            }
+            self.block = pointerCast<*u64>(moved)
+        }
+        self.room = room
+    }
+
+    fn drop(&self) void {
+        // SAFETY: lifetime: the block is released once, with the size it was
+        // last given.
+        unsafe {
+            memory.Release(self.block, self.room * sizeOf<u64>())
+        }
+    }
+}
+
+// Makes an empty list of numbers.
+fn NewWords() Words {
+    // SAFETY: initialization: a null block has no room and is never read.
+    unsafe {
+        return Words { block = null<*u64>() count = 0 room = 0 }
+    }
+}

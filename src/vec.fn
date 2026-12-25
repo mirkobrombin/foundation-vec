@@ -1,0 +1,175 @@
+package vec
+
+import std.collections
+import std.concurrent
+
+// Values in order, each reached by its position.
+//
+// They lie in blocks of sixteen under a tree, so growing never moves a
+// value and a position is found in as many steps as the length has groups
+// of four bits.
+@concurrent.Transferable()
+struct Vec<T> {
+    root cell<T>
+    shift usize
+    count usize
+
+    // Counts the values.
+    fn Len(self) usize {
+        self.count
+    }
+
+    // Reports whether there are no values.
+    fn IsEmpty(self) bool {
+        self.count == 0
+    }
+
+    // Adds a value at the end.
+    fn Push(&self, $value T) void {
+        if self.count >> self.shift >= 16 {
+            var above = newBranch<T>()
+            above.kids[0].part = replace self.root.part with .Vacant
+            self.root.part = .Branch(above)
+            self.shift += 4
+        }
+        const index = self.count
+        const shift = self.shift
+        discard exchange(&self.root, shift, index, .Some(value))
+        self.count += 1
+    }
+
+    // Takes the last value out.
+    fn Pop(&self) Option<T> {
+        if self.count == 0 return .None
+        self.count -= 1
+        const index = self.count
+        self.lift(index)
+    }
+
+    fn lift(&self, index usize) Option<T> {
+        const shift = self.shift
+        exchange(&self.root, shift, index, .None)
+    }
+
+    fn lower(&self, index usize, $value Option<T>) void {
+        const shift = self.shift
+        discard exchange(&self.root, shift, index, $value)
+    }
+
+    // Puts a value in place of the one at a position and returns that one.
+    // Nothing is stored at a position past the end.
+    fn Put(&self, index usize, $value T) Option<T> {
+        if index >= self.count return .None
+        const shift = self.shift
+        exchange(&self.root, shift, index, .Some(value))
+    }
+
+    // Exchanges the values at two positions.
+    fn Swap(&self, left usize, right usize) void {
+        if left == right || left >= self.count || right >= self.count {
+            return
+        }
+        const shift = self.shift
+        const held = self.lift(left)
+        const other = exchange(&self.root, shift, right, $held)
+        self.lower(left, $other)
+    }
+
+    // Shows the value at a position, and tells whether there is one.
+    fn Visit(self, index usize, visit fn(T) void) bool {
+        if index >= self.count return false
+        visitAt(self.root.part, self.shift, index, visit)
+    }
+
+    // Lets a function change the value at a position, and tells whether
+    // there is one.
+    fn Edit(&self, index usize, change fn(&T) void) bool {
+        if index >= self.count return false
+        const held = self.lift(index)
+        match held {
+            None: false
+            Some(value): {
+                var open = value
+                change(&open)
+                self.lower(index, .Some(open))
+                true
+            }
+        }
+    }
+
+    // Returns the value at a position as `copy` copies it.
+    fn At(self, index usize, copy fn(T) T) Option<T> {
+        var found Option<T> = .None
+        const seen = self.Visit(index, fn(value T) void capture(copy, &found) {
+            found = .Some(copy(value))
+        })
+        if !seen return .None
+        found
+    }
+
+    // Shows every value in order, with its position.
+    fn Each(self, visit fn(usize, T) void) void {
+        eachIn(self.root.part, self.shift, 0, visit)
+    }
+
+    // Puts a value before the one at a position, or at the end when the
+    // position is past it. The values from there on move one place.
+    fn Insert(&self, index usize, $value T) void {
+        self.Push($value)
+        var at = self.count - 1
+        while at > index {
+            self.Swap(at, at - 1)
+            at -= 1
+        }
+    }
+
+    // Takes the value at a position out. The values after it move one
+    // place back.
+    fn Remove(&self, index usize) Option<T> {
+        if index >= self.count return .None
+        var at = index
+        while at + 1 < self.count {
+            self.Swap(at, at + 1)
+            at += 1
+        }
+        self.Pop()
+    }
+
+    // Drops the values from a position on.
+    fn Truncate(&self, count usize) void {
+        while self.count > count {
+            discard self.Pop()
+        }
+    }
+
+    // Drops every value.
+    fn Clear(&self) void {
+        self.root.part = .Vacant
+        self.shift = 0
+        self.count = 0
+    }
+
+    // Puts the values in the order a comparison gives: negative when the
+    // first value comes before the second. Equal values keep their order.
+    fn Sort(&self, order fn(T, T) i32) void {
+        var list = collections.NewList<T>()
+        while self.count > 0 {
+            match self.Pop() {
+                Some(value): list.PushFront($value)
+                None: {}
+            }
+        }
+        var sorted = collections.Sort($list, order)
+        while sorted.Len() > 0 {
+            match sorted.PopFront() {
+                Some(value): self.Push($value)
+                None: {}
+            }
+        }
+    }
+}
+
+// Makes an empty vector.
+fn New<T>() Vec<T> {
+    Vec<T> { root = free<T>() shift = 0 count = 0 }
+}

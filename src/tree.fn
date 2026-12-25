@@ -1,0 +1,152 @@
+package vec
+
+// Sixteen neighbouring places.
+struct leaf<T> {
+    items [16]Option<T>
+}
+
+// Sixteen neighbouring parts of the tree.
+struct branch<T> {
+    kids [16]cell<T>
+}
+
+struct cell<T> {
+    part slot<T>
+}
+
+enum slot<T> {
+    Vacant
+    Leaf(own leaf<T>)
+    Branch(own branch<T>)
+}
+
+fn newLeaf<T>() own leaf<T> {
+    own leaf<T> {
+        items = [
+            .None, .None, .None, .None, .None, .None, .None, .None,
+            .None, .None, .None, .None, .None, .None, .None, .None
+        ]
+    }
+}
+
+fn free<T>() cell<T> {
+    cell<T> { part = .Vacant }
+}
+
+fn newBranch<T>() own branch<T> {
+    own branch<T> {
+        kids = [
+            free<T>(), free<T>(), free<T>(), free<T>(),
+            free<T>(), free<T>(), free<T>(), free<T>(),
+            free<T>(), free<T>(), free<T>(), free<T>(),
+            free<T>(), free<T>(), free<T>(), free<T>()
+        ]
+    }
+}
+
+fn openLeaf<T>($part slot<T>) own leaf<T> {
+    match part {
+        Leaf(held): held
+        Branch(held): panic("branch where a leaf belongs")
+        Vacant: newLeaf<T>()
+    }
+}
+
+fn openBranch<T>($part slot<T>) own branch<T> {
+    match part {
+        Branch(held): held
+        Leaf(held): panic("leaf where a branch belongs")
+        Vacant: newBranch<T>()
+    }
+}
+
+// Puts a value in a place and returns the one that was there. The shift is
+// four bits for each level under the part, zero for a leaf.
+fn exchange<T>(
+    &place cell<T>,
+    shift usize,
+    index usize,
+    $value Option<T>
+) Option<T> {
+    const held = replace place.part with .Vacant
+    if shift == 0 {
+        var open = openLeaf($held)
+        const before = replace open.items[index & 15] with value
+        place.part = .Leaf(open)
+        return before
+    }
+    var open = openBranch($held)
+    const before = exchange(
+        &open.kids[(index >> shift) & 15],
+        shift - 4,
+        index,
+        $value
+    )
+    place.part = .Branch(open)
+    before
+}
+
+fn visitItem<T>(item Option<T>, visit fn(T) void) bool {
+    match item {
+        Some(value): {
+            visit(value)
+            true
+        }
+        None: false
+    }
+}
+
+fn visitAt<T>(
+    part slot<T>,
+    shift usize,
+    index usize,
+    visit fn(T) void
+) bool {
+    match part {
+        Leaf(held): visitItem(held.items[index & 15], visit)
+        Branch(held): visitAt(
+            held.kids[(index >> shift) & 15].part,
+            shift - 4,
+            index,
+            visit
+        )
+        Vacant: false
+    }
+}
+
+// Shows the values of a part in order, with their positions.
+fn eachIn<T>(
+    part slot<T>,
+    shift usize,
+    base usize,
+    visit fn(usize, T) void
+) void {
+    match part {
+        Leaf(held): {
+            var index usize = 0
+            while index < 16 {
+                const at = base + index
+                discard visitItem(
+                    held.items[index],
+                    fn(value T) void capture(at, visit) {
+                        visit(at, value)
+                    }
+                )
+                index += 1
+            }
+        }
+        Branch(held): {
+            var index usize = 0
+            while index < 16 {
+                eachIn(
+                    held.kids[index].part,
+                    shift - 4,
+                    base + (index << shift),
+                    visit
+                )
+                index += 1
+            }
+        }
+        Vacant: {}
+    }
+}
