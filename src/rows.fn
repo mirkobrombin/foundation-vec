@@ -1,0 +1,64 @@
+package vec
+
+// Numbers in rows of the same width, one after another in memory. This is a
+// cheap way to keep what changes all the time, such as the links of a tree.
+struct Rows {
+    cells Words
+    width usize
+
+    // Counts the rows.
+    fn Len(self) usize {
+        self.cells.Len() / self.width
+    }
+
+    // Reports whether there are no rows.
+    fn IsEmpty(self) bool {
+        self.cells.IsEmpty()
+    }
+
+    // Returns the number in a column of a row. A place past the end panics.
+    fn At(self, row usize, column usize) u64 {
+        self.check(column)
+        self.cells.At(row * self.width + column)
+    }
+
+    // Changes the number in a column of a row. A place past the end panics.
+    fn Set(&self, row usize, column usize, value u64) void {
+        self.check(column)
+        self.cells.Set(row * self.width + column, value)
+    }
+
+    // Adds a row of zeros and returns its position.
+    fn Add(&self) usize {
+        const row = self.Len()
+        self.cells.Resize(self.cells.Len() + self.width, 0)
+        row
+    }
+
+    // Keeps only the first rows.
+    fn Truncate(&self, count usize) void {
+        if count < self.Len() {
+            self.cells.Resize(count * self.width, 0)
+        }
+    }
+
+    // Returns the same rows in memory of their own.
+    fn Copy(self) Rows {
+        Rows { cells = self.cells.Copy() width = self.width }
+    }
+
+    fn check(self, column usize) void {
+        if column >= self.width {
+            panic("column past the end of the row")
+        }
+    }
+}
+
+// Makes a table without rows. Each row will have as many numbers as `width`
+// tells, which has to be one at least.
+fn NewRows(width usize) Rows {
+    if width == 0 {
+        panic("a row needs a column")
+    }
+    Rows { cells = NewWords() width = width }
+}

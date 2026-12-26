@@ -272,3 +272,24 @@ test "a text grows at its end" {
     out.Add("again")
     expect(out.Take() == "again")
 }
+
+test "rows hold numbers" {
+    var rows = NewRows(3)
+    expect(rows.IsEmpty())
+    var row usize = 0
+    while row < 1000 {
+        expect(rows.Add() == row)
+        expect(rows.At(row, 2) == 0)
+        rows.Set(row, 0, u64.From(row))
+        rows.Set(row, 2, u64.From(row) * 7)
+        row += 1
+    }
+    expect(rows.Len() == 1000)
+    expect(rows.At(999, 0) == 999 && rows.At(999, 1) == 0)
+    const copy = rows.Copy()
+    rows.Truncate(500)
+    rows.Truncate(600)
+    expect(rows.Len() == 500 && rows.At(499, 2) == 3493)
+    expect(rows.Add() == 500 && rows.At(500, 2) == 0)
+    expect(copy.Len() == 1000 && copy.At(500, 2) == 3500)
+}

@@ -8,6 +8,7 @@ at a time.
   values. Growing never moves a value.
 - `Words` holds `u64` numbers in one block of memory, for tables and buffers. `At` and `Set` panic
   past the end, as an array index does. `Floats` is the same for `f64` numbers.
+- `Rows` holds rows of numbers with the same width, for what changes all the time, such as the links of a tree.
 - `Map<V>` finds values by a text and keeps the order in which the keys were first set.
 - `Text` is a text that grows at its end. `Add` does not copy what is there, and `Take` returns it.
 
@@ -19,7 +20,7 @@ and `At` returns a copy made by the function it is given.
 ## Use
 
 ```
-dependency vec ^0.1.1 registry foundation
+dependency vec ^0.1.3 registry foundation
 ```
 
 ```foundation
